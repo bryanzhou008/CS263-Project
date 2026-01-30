@@ -8,7 +8,7 @@ import numpy as np
 import pycocotools.mask as mask_utils
 from PIL import Image
 
-from .som_utils import ColorPalette, draw_box, draw_mask, draw_text
+from .colors import ColorPalette, draw_box, draw_mask, draw_text
 
 
 def render_zoom_in(

@@ -1,6 +1,12 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates. All Rights Reserved
 
+"""
+Color utilities for visualization.
+Merges functionality from color_map.py and som_utils.py.
+"""
+
 import colorsys
+import random
 from dataclasses import dataclass
 from typing import List, Tuple
 
@@ -9,6 +15,103 @@ import matplotlib as mpl
 import matplotlib.colors as mplc
 import numpy as np
 import pycocotools.mask as mask_utils
+
+
+__all__ = [
+    "colormap",
+    "random_color",
+    "random_colors",
+    "Color",
+    "ColorPalette",
+    "DEFAULT_COLOR_HEX_TO_NAME",
+    "DEFAULT_COLOR_PALETTE",
+    "rgb_to_hex",
+    "draw_box",
+    "draw_text",
+    "draw_mask",
+]
+
+
+# A list of 20 bright and sharp colors for segmentation masks,
+# generated from the edges of the sRGB color space for maximum intensity.
+_COLORS = (
+    np.array(
+        [
+            # The original 8 sharp colors
+            1.000, 1.000, 0.000,  # 1. Yellow
+            0.000, 1.000, 0.000,  # 2. Lime
+            0.000, 1.000, 1.000,  # 3. Cyan
+            1.000, 0.000, 1.000,  # 4. Magenta
+            1.000, 0.000, 0.000,  # 5. Red
+            1.000, 0.498, 0.000,  # 6. Orange
+            0.498, 1.000, 0.000,  # 7. Chartreuse
+            0.000, 1.000, 0.498,  # 8. Spring Green
+            1.000, 0.000, 0.498,  # 9. Rose
+            0.498, 0.000, 1.000,  # 10. Violet
+            0.753, 1.000, 0.000,  # 11. Electric Lime
+            1.000, 0.753, 0.000,  # 12. Vivid Orange
+            0.000, 1.000, 0.753,  # 13. Turquoise
+            0.753, 0.000, 1.000,  # 14. Bright Violet
+            1.000, 0.000, 0.753,  # 15. Bright Pink
+            1.000, 0.251, 0.000,  # 16. Fiery Orange
+            0.251, 1.000, 0.000,  # 17. Bright Chartreuse
+            0.000, 1.000, 0.251,  # 18. Malachite Green
+            0.251, 0.000, 1.000,  # 19. Deep Violet
+            1.000, 0.000, 0.251,  # 20. Hot Pink
+        ]
+    )
+    .astype(np.float32)
+    .reshape(-1, 3)
+)
+
+
+def colormap(rgb=False, maximum=255):
+    """
+    Args:
+        rgb (bool): whether to return RGB colors or BGR colors.
+        maximum (int): either 255 or 1
+
+    Returns:
+        ndarray: a float32 array of Nx3 colors, in range [0, 255] or [0, 1]
+    """
+    assert maximum in [255, 1], maximum
+    c = _COLORS * maximum
+    if not rgb:
+        c = c[:, ::-1]
+    return c
+
+
+def random_color(rgb=False, maximum=255):
+    """
+    Args:
+        rgb (bool): whether to return RGB colors or BGR colors.
+        maximum (int): either 255 or 1
+
+    Returns:
+        ndarray: a vector of 3 numbers
+    """
+    idx = np.random.randint(0, len(_COLORS))
+    ret = _COLORS[idx] * maximum
+    if not rgb:
+        ret = ret[::-1]
+    return ret
+
+
+def random_colors(N, rgb=False, maximum=255):
+    """
+    Args:
+        N (int): number of unique colors needed
+        rgb (bool): whether to return RGB colors or BGR colors.
+        maximum (int): either 255 or 1
+
+    Returns:
+        ndarray: a list of random_color
+    """
+    indices = random.sample(range(len(_COLORS)), N)
+    ret = [_COLORS[i] * maximum for i in indices]
+    if not rgb:
+        ret = [x[::-1] for x in ret]
+    return ret
 
 
 def rgb_to_hex(rgb_color):
@@ -22,31 +125,13 @@ def rgb_to_hex(rgb_color):
         str: Hex color.
 
     Example:
-        ```
         >>> rgb_to_hex((255, 0, 244))
-        '#ff00ff'
-        ```
+        '#ff00f4'
     """
     return "#" + "".join([hex(c)[2:].zfill(2) for c in rgb_color])
 
 
-# DEFAULT_COLOR_HEX_TO_NAME = {
-#     rgb_to_hex((255, 0, 0)): "red",
-#     rgb_to_hex((0, 255, 0)): "lime",
-#     rgb_to_hex((0, 0, 255)): "blue",
-#     rgb_to_hex((255, 255, 0)): "yellow",
-#     rgb_to_hex((255, 0, 255)): "fuchsia",
-#     rgb_to_hex((0, 255, 255)): "aqua",
-#     rgb_to_hex((255, 165, 0)): "orange",
-#     rgb_to_hex((128, 0, 128)): "purple",
-#     rgb_to_hex((255, 215, 0)): "gold",
-# }
-
-# Assuming rgb_to_hex is a function that converts an (R, G, B) tuple to a hex string.
-# For example: def rgb_to_hex(rgb): return '#%02x%02x%02x' % rgb
-
 DEFAULT_COLOR_HEX_TO_NAME = {
-    # The top 20 approved colors
     rgb_to_hex((255, 255, 0)): "yellow",
     rgb_to_hex((0, 255, 0)): "lime",
     rgb_to_hex((0, 255, 255)): "cyan",
@@ -69,7 +154,6 @@ DEFAULT_COLOR_HEX_TO_NAME = {
     rgb_to_hex((255, 0, 64)): "hot pink",
 }
 
-
 DEFAULT_COLOR_PALETTE = list(DEFAULT_COLOR_HEX_TO_NAME.keys())
 
 
@@ -81,7 +165,6 @@ def _validate_color_hex(color_hex: str):
         raise ValueError("Invalid length of color hash")
 
 
-# copied from https://github.com/roboflow/supervision/blob/c8f557af0c61b5c03392bad2cc36c8835598b1e1/supervision/draw/color.py
 @dataclass
 class Color:
     """
@@ -107,12 +190,6 @@ class Color:
 
         Returns:
             Color: Instance representing the color.
-
-        Example:
-            ```
-            >>> Color.from_hex('#ff00ff')
-            Color(r=255, g=0, b=255)
-            ```
         """
         _validate_color_hex(color_hex)
         color_hex = color_hex.lstrip("#")
@@ -125,43 +202,15 @@ class Color:
     def to_hex(cls, color):
         """
         Convert a Color instance to a hex string.
-
-        Args:
-            color (Color): Color instance of color.
-
-        Returns:
-            Color: a hex string.
         """
         return rgb_to_hex((color.r, color.g, color.b))
 
     def as_rgb(self) -> Tuple[int, int, int]:
-        """
-        Returns the color as an RGB tuple.
-
-        Returns:
-            Tuple[int, int, int]: RGB tuple.
-
-        Example:
-            ```
-            >>> color.as_rgb()
-            (255, 0, 255)
-            ```
-        """
+        """Returns the color as an RGB tuple."""
         return self.r, self.g, self.b
 
     def as_bgr(self) -> Tuple[int, int, int]:
-        """
-        Returns the color as a BGR tuple.
-
-        Returns:
-            Tuple[int, int, int]: BGR tuple.
-
-        Example:
-            ```
-            >>> color.as_bgr()
-            (255, 0, 255)
-            ```
-        """
+        """Returns the color as a BGR tuple."""
         return self.b, self.g, self.r
 
     @classmethod
@@ -191,56 +240,17 @@ class ColorPalette:
 
     @classmethod
     def default(cls):
-        """
-        Returns a default color palette.
-
-        Returns:
-            ColorPalette: A ColorPalette instance with default colors.
-
-        Example:
-            ```
-            >>> ColorPalette.default()
-            ColorPalette(colors=[Color(r=255, g=0, b=0), Color(r=0, g=255, b=0), ...])
-            ```
-        """
+        """Returns a default color palette."""
         return ColorPalette.from_hex(color_hex_list=DEFAULT_COLOR_PALETTE)
 
     @classmethod
     def from_hex(cls, color_hex_list: List[str]):
-        """
-        Create a ColorPalette instance from a list of hex strings.
-
-        Args:
-            color_hex_list (List[str]): List of color hex strings.
-
-        Returns:
-            ColorPalette: A ColorPalette instance.
-
-        Example:
-            ```
-            >>> ColorPalette.from_hex(['#ff0000', '#00ff00', '#0000ff'])
-            ColorPalette(colors=[Color(r=255, g=0, b=0), Color(r=0, g=255, b=0), ...])
-            ```
-        """
+        """Create a ColorPalette instance from a list of hex strings."""
         colors = [Color.from_hex(color_hex) for color_hex in color_hex_list]
         return cls(colors)
 
     def by_idx(self, idx: int) -> Color:
-        """
-        Return the color at a given index in the palette.
-
-        Args:
-            idx (int): Index of the color in the palette.
-
-        Returns:
-            Color: Color at the given index.
-
-        Example:
-            ```
-            >>> color_palette.by_idx(1)
-            Color(r=0, g=255, b=0)
-            ```
-        """
+        """Return the color at a given index in the palette."""
         if idx < 0:
             raise ValueError("idx argument should not be negative")
         idx = idx % len(self.colors)
@@ -255,24 +265,13 @@ class ColorPalette:
 
         Returns:
             Color: Farthest color.
-
         """
-        # Reshape the image array for broadcasting
         img_array = img_array.reshape((-1, 3))
-
-        # Convert colors dictionary to a NumPy array
         color_values = np.array([[c.r, c.g, c.b] for c in self.colors])
-
-        # Calculate the Euclidean distance between the colors and each pixel in the image
-        # Broadcasting happens here: img_array shape is (num_pixels, 3), color_values shape is (num_colors, 3)
         distances = np.sqrt(
             np.sum((img_array[:, np.newaxis, :] - color_values) ** 2, axis=2)
         )
-
-        # Average the distances for each color
         mean_distances = np.mean(distances, axis=0)
-
-        # return the farthest color
         farthest_idx = np.argmax(mean_distances)
         farthest_color = self.colors[farthest_idx]
         farthest_color_hex = Color.to_hex(farthest_color)
@@ -284,7 +283,32 @@ class ColorPalette:
         return farthest_color, farthest_color_name
 
 
+def _change_color_brightness(color, brightness_factor):
+    """
+    Depending on the brightness_factor, gives a lighter or darker color.
+
+    Args:
+        color: color of the polygon. Refer to `matplotlib.colors` for formats.
+        brightness_factor (float): a value in [-1.0, 1.0] range.
+
+    Returns:
+        modified_color (tuple[double]): a tuple containing the RGB values of the
+            modified color. Each value in the tuple is in the [0.0, 1.0] range.
+    """
+    assert brightness_factor >= -1.0 and brightness_factor <= 1.0
+    color = mplc.to_rgb(color)
+    polygon_color = colorsys.rgb_to_hls(*mplc.to_rgb(color))
+    modified_lightness = polygon_color[1] + (brightness_factor * polygon_color[1])
+    modified_lightness = 0.0 if modified_lightness < 0.0 else modified_lightness
+    modified_lightness = 1.0 if modified_lightness > 1.0 else modified_lightness
+    modified_color = colorsys.hls_to_rgb(
+        polygon_color[0], modified_lightness, polygon_color[2]
+    )
+    return modified_color
+
+
 def draw_box(ax, box_coord, alpha=0.8, edge_color="g", line_style="-", linewidth=2.0):
+    """Draw a bounding box on a matplotlib axis."""
     x0, y0, width, height = box_coord
     ax.add_patch(
         mpl.patches.Rectangle(
@@ -309,6 +333,7 @@ def draw_text(
     horizontal_alignment="left",
     rotation=0,
 ):
+    """Draw text on a matplotlib axis."""
     if not font_size:
         font_size = mpl.rcParams["font.size"]
 
@@ -333,6 +358,7 @@ def draw_text(
 def draw_mask(
     ax, rle, color, show_holes=True, alpha=0.15, upsample_factor=1.0, rle_upsampled=None
 ):
+    """Draw a mask on a matplotlib axis."""
     if isinstance(rle, dict):
         mask = mask_utils.decode(rle)
     elif isinstance(rle, np.ndarray):
@@ -376,31 +402,3 @@ def draw_mask(
             facecolor=facecolor,
         )
         ax.add_patch(polygon)
-
-
-def _change_color_brightness(color, brightness_factor):
-    """
-    Depending on the brightness_factor, gives a lighter or darker color i.e. a color with
-    less or more saturation than the original color.
-
-    Args:
-        color: color of the polygon. Refer to `matplotlib.colors` for a full list of
-            formats that are accepted.
-        brightness_factor (float): a value in [-1.0, 1.0] range. A lightness factor of
-            0 will correspond to no change, a factor in [-1.0, 0) range will result in
-            a darker color and a factor in (0, 1.0] range will result in a lighter color.
-
-    Returns:
-        modified_color (tuple[double]): a tuple containing the RGB values of the
-            modified color. Each value in the tuple is in the [0.0, 1.0] range.
-    """
-    assert brightness_factor >= -1.0 and brightness_factor <= 1.0
-    color = mplc.to_rgb(color)
-    polygon_color = colorsys.rgb_to_hls(*mplc.to_rgb(color))
-    modified_lightness = polygon_color[1] + (brightness_factor * polygon_color[1])
-    modified_lightness = 0.0 if modified_lightness < 0.0 else modified_lightness
-    modified_lightness = 1.0 if modified_lightness > 1.0 else modified_lightness
-    modified_color = colorsys.hls_to_rgb(
-        polygon_color[0], modified_lightness, polygon_color[2]
-    )
-    return modified_color

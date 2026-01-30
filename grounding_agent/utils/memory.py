@@ -1,5 +1,9 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates. All Rights Reserved
 
+"""
+Memory utilities for handling CUDA OOM errors.
+"""
+
 import logging
 from contextlib import contextmanager
 from functools import wraps

@@ -1,12 +1,21 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates. All Rights Reserved
 
-import cv2, os
+"""
+Core visualization function for the grounding agent.
+"""
+
+import os
+
+import cv2
 import numpy as np
 import pycocotools.mask as mask_utils
 from PIL import Image
 
-from .helpers.visualizer import Visualizer
-from .helpers.zoom_in import render_zoom_in
+from .visualizer import Visualizer
+from .zoom_in import render_zoom_in
+
+
+__all__ = ["visualize"]
 
 
 def visualize(
@@ -15,7 +24,7 @@ def visualize(
     mask_alpha: float = 0.15,
     label_mode: str = "1",
     font_size_multiplier: float = 1.2,
-    boarder_width_multiplier: float = 0,
+    border_width_multiplier: float = 0,
 ):
     """
     Unified visualization function.
@@ -30,6 +39,25 @@ def visualize(
             2) The same instance rendered via the general overlay using the color
                returned by (1), equivalent to calling visualize_masks_from_result_json
                on a single-mask json_i with color=color_hex.
+
+    Args:
+        input_json: dict containing:
+            - orig_img_h: int - original image height
+            - orig_img_w: int - original image width
+            - original_image_path: str - path to the image
+            - pred_boxes: list of [x1, y1, x2, y2] bounding boxes
+            - pred_masks: list of RLE-encoded masks
+        zoom_in_index: optional int - if provided, render a zoom-in pair for that mask index
+        mask_alpha: float - alpha value for mask overlay (default 0.15)
+        label_mode: str - "1" for numeric labels, "a" for alphabetic (default "1")
+        font_size_multiplier: float - multiplier for font size (default 1.2)
+        border_width_multiplier: float - multiplier for border width (default 0)
+
+    Returns:
+        If zoom_in_index is None:
+            PIL.Image: rendered image with all masks
+        If zoom_in_index is provided:
+            tuple[PIL.Image, PIL.Image]: (single mask render, zoom-in pair render)
     """
     # Common fields
     orig_h = int(input_json["orig_img_h"])
@@ -58,7 +86,7 @@ def visualize(
         viz = Visualizer(
             img_rgb,
             font_size_multiplier=font_size_multiplier,
-            boarder_width_multiplier=boarder_width_multiplier,
+            border_width_multiplier=border_width_multiplier,
         )
         viz.overlay_instances(
             boxes=boxes,
@@ -104,7 +132,7 @@ def visualize(
         viz_i = Visualizer(
             img_rgb_i,
             font_size_multiplier=font_size_multiplier,
-            boarder_width_multiplier=boarder_width_multiplier,
+            border_width_multiplier=border_width_multiplier,
         )
         viz_i.overlay_instances(
             boxes=boxes_i,

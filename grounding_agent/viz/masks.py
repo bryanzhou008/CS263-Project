@@ -7,12 +7,205 @@ from typing import Any, Iterator, List, Union
 import numpy as np
 import pycocotools.mask as mask_util
 import torch
-from torch import device
+from torch import nn
+from torchvision.ops import roi_align
 
 from .boxes import Boxes
-from .memory import retry_if_cuda_oom
 
-from .roi_align import ROIAlign
+
+__all__ = [
+    "BitMasks",
+    "PolygonMasks",
+    "ROIMasks",
+    "polygon_area",
+    "polygons_to_bitmask",
+    "rasterize_polygons_within_box",
+    "ROIAlign",
+    "rle_encode",
+    "robust_rle_encode",
+    "ann_to_rle",
+]
+
+
+# --------------------------------------------------------------------------
+# ROIAlign (from roi_align.py)
+# --------------------------------------------------------------------------
+
+
+class ROIAlign(nn.Module):
+    def __init__(self, output_size, spatial_scale, sampling_ratio, aligned=True):
+        """
+        Args:
+            output_size (tuple): h, w
+            spatial_scale (float): scale the input boxes by this number
+            sampling_ratio (int): number of inputs samples to take for each output
+                sample. 0 to take samples densely.
+            aligned (bool): if False, use the legacy implementation in
+                Detectron. If True, align the results more perfectly.
+        """
+        super().__init__()
+        self.output_size = output_size
+        self.spatial_scale = spatial_scale
+        self.sampling_ratio = sampling_ratio
+        self.aligned = aligned
+
+        from torchvision import __version__
+
+        version = tuple(int(x) for x in __version__.split(".")[:2])
+        # https://github.com/pytorch/vision/pull/2438
+        assert version >= (0, 7), "Require torchvision >= 0.7"
+
+    def forward(self, input, rois):
+        """
+        Args:
+            input: NCHW images
+            rois: Bx5 boxes. First column is the index into N. The other 4 columns are xyxy.
+        """
+        assert rois.dim() == 2 and rois.size(1) == 5
+        if input.is_quantized:
+            input = input.dequantize()
+        return roi_align(
+            input,
+            rois.to(dtype=input.dtype),
+            self.output_size,
+            self.spatial_scale,
+            self.sampling_ratio,
+            self.aligned,
+        )
+
+    def __repr__(self):
+        tmpstr = self.__class__.__name__ + "("
+        tmpstr += "output_size=" + str(self.output_size)
+        tmpstr += ", spatial_scale=" + str(self.spatial_scale)
+        tmpstr += ", sampling_ratio=" + str(self.sampling_ratio)
+        tmpstr += ", aligned=" + str(self.aligned)
+        tmpstr += ")"
+        return tmpstr
+
+
+# --------------------------------------------------------------------------
+# RLE utilities (from rle.py)
+# --------------------------------------------------------------------------
+
+
+@torch.no_grad()
+def rle_encode(orig_mask, return_areas=False):
+    """Encodes a collection of masks in RLE format
+
+    This function emulates the behavior of the COCO API's encode function, but
+    is executed partially on the GPU for faster execution.
+
+    Args:
+        mask (torch.Tensor): A mask of shape (N, H, W) with dtype=torch.bool
+        return_areas (bool): If True, add the areas of the masks as a part of
+            the RLE output dict under the "area" key. Default is False.
+
+    Returns:
+        str: The RLE encoded masks
+    """
+    assert orig_mask.ndim == 3, "Mask must be of shape (N, H, W)"
+    assert orig_mask.dtype == torch.bool, "Mask must have dtype=torch.bool"
+
+    if orig_mask.numel() == 0:
+        return []
+
+    # First, transpose the spatial dimensions.
+    # This is necessary because the COCO API uses Fortran order
+    mask = orig_mask.transpose(1, 2)
+
+    # Flatten the mask
+    flat_mask = mask.reshape(mask.shape[0], -1)
+    if return_areas:
+        mask_areas = flat_mask.sum(-1).tolist()
+    # Find the indices where the mask changes
+    differences = torch.ones(
+        mask.shape[0], flat_mask.shape[1] + 1, device=mask.device, dtype=torch.bool
+    )
+    differences[:, 1:-1] = flat_mask[:, :-1] != flat_mask[:, 1:]
+    differences[:, 0] = flat_mask[:, 0]
+    _, change_indices = torch.where(differences)
+
+    try:
+        boundaries = torch.cumsum(differences.sum(-1), 0).cpu()
+    except RuntimeError as _:
+        boundaries = torch.cumsum(differences.cpu().sum(-1), 0)
+
+    change_indices_clone = change_indices.clone()
+    # First pass computes the RLEs on GPU, in a flatten format
+    for i in range(mask.shape[0]):
+        # Get the change indices for this batch item
+        beg = 0 if i == 0 else boundaries[i - 1].item()
+        end = boundaries[i].item()
+        change_indices[beg + 1 : end] -= change_indices_clone[beg : end - 1]
+
+    # Now we can split the RLES of each batch item, and convert them to strings
+    # No more gpu at this point
+    change_indices = change_indices.tolist()
+
+    batch_rles = []
+    # Process each mask in the batch separately
+    for i in range(mask.shape[0]):
+        beg = 0 if i == 0 else boundaries[i - 1].item()
+        end = boundaries[i].item()
+        run_lengths = change_indices[beg:end]
+
+        uncompressed_rle = {"counts": run_lengths, "size": list(orig_mask.shape[1:])}
+        h, w = uncompressed_rle["size"]
+        rle = mask_util.frPyObjects(uncompressed_rle, h, w)
+        rle["counts"] = rle["counts"].decode("utf-8")
+        if return_areas:
+            rle["area"] = mask_areas[i]
+        batch_rles.append(rle)
+
+    return batch_rles
+
+
+def robust_rle_encode(masks):
+    """Encodes a collection of masks in RLE format. Uses the gpu version fist, falls back to the cpu version if it fails"""
+
+    assert masks.ndim == 3, "Mask must be of shape (N, H, W)"
+    assert masks.dtype == torch.bool, "Mask must have dtype=torch.bool"
+
+    try:
+        return rle_encode(masks)
+    except RuntimeError as _:
+        masks = masks.cpu().numpy()
+        rles = [
+            mask_util.encode(
+                np.array(mask[:, :, np.newaxis], dtype=np.uint8, order="F")
+            )[0]
+            for mask in masks
+        ]
+        for rle in rles:
+            rle["counts"] = rle["counts"].decode("utf-8")
+        return rles
+
+
+def ann_to_rle(segm, im_info):
+    """Convert annotation which can be polygons, uncompressed RLE to RLE.
+    Args:
+        ann (dict) : annotation object
+    Returns:
+        ann (rle)
+    """
+    h, w = im_info["height"], im_info["width"]
+    if isinstance(segm, list):
+        # polygon -- a single object might consist of multiple parts
+        # we merge all parts into one mask rle code
+        rles = mask_util.frPyObjects(segm, h, w)
+        rle = mask_util.merge(rles)
+    elif isinstance(segm["counts"], list):
+        # uncompressed RLE
+        rle = mask_util.frPyObjects(segm, h, w)
+    else:
+        # rle
+        rle = segm
+    return rle
+
+
+# --------------------------------------------------------------------------
+# Mask utilities (from masks.py)
+# --------------------------------------------------------------------------
 
 
 def polygon_area(x, y):
@@ -47,12 +240,6 @@ def rasterize_polygons_within_box(
     Rasterize the polygons into a mask image and
     crop the mask content in the given box.
     The cropped mask is resized to (mask_size, mask_size).
-
-    This function is used when generating training targets for mask head in Mask R-CNN.
-    Given original ground-truth masks for an image, new ground-truth mask
-    training targets in the size of `mask_size x mask_size`
-    must be provided for each predicted box. This function will be called to
-    produce such targets.
 
     Args:
         polygons (list[ndarray[float]]): a list of polygons, which represents an instance.
@@ -126,16 +313,6 @@ class BitMasks:
         """
         Returns:
             BitMasks: Create a new :class:`BitMasks` by indexing.
-
-        The following usage are allowed:
-
-        1. `new_masks = masks[3]`: return a `BitMasks` which contains only one mask.
-        2. `new_masks = masks[2:10]`: return a slice of masks.
-        3. `new_masks = masks[vector]`, where vector is a torch.BoolTensor
-           with `length = len(masks)`. Nonzero elements in the vector will be selected.
-
-        Note that the returned object might share storage with this object,
-        subject to Pytorch's indexing semantics.
         """
         if isinstance(item, int):
             return BitMasks(self.tensor[item].unsqueeze(0))
@@ -189,22 +366,10 @@ class BitMasks:
         else:
             return BitMasks(torch.empty(0, height, width, dtype=torch.bool))
 
-    @staticmethod
-    def from_roi_masks(roi_masks: "ROIMasks", height: int, width: int) -> "BitMasks":
-        """
-        Args:
-            roi_masks:
-            height, width (int):
-        """
-        return roi_masks.to_bitmasks(height, width)
-
     def crop_and_resize(self, boxes: torch.Tensor, mask_size: int) -> torch.Tensor:
         """
         Crop each bitmask by the given box, and resize results to (mask_size, mask_size).
         This can be used to prepare training targets for Mask R-CNN.
-        It has less reconstruction error compared to rasterization with polygons.
-        However we observe no difference in accuracy,
-        but BitMasks requires more memory to store all the masks.
 
         Args:
             boxes (Tensor): Nx4 tensor storing the boxes for each mask
@@ -436,10 +601,6 @@ class PolygonMasks:
             rasterize_polygons_within_box(poly, box.numpy(), mask_size)
             for poly, box in zip(self.polygons, boxes)
         ]
-        """
-        poly: list[list[float]], the polygons for one instance
-        box: a tensor of shape (4,)
-        """
         if len(results) == 0:
             return torch.empty(0, mask_size, mask_size, dtype=torch.bool, device=device)
         return torch.stack(results, dim=0).to(device=device)
@@ -447,8 +608,7 @@ class PolygonMasks:
     def area(self):
         """
         Computes area of the mask.
-        Only works with Polygons, using the shoelace formula:
-        https://stackoverflow.com/questions/24467972/calculate-area-of-polygon-given-x-y-coordinates
+        Only works with Polygons, using the shoelace formula.
 
         Returns:
             Tensor: a vector, area for each instance
@@ -504,7 +664,7 @@ class ROIMasks:
         return ROIMasks(self.tensor.to(device))
 
     @property
-    def device(self) -> device:
+    def device(self) -> torch.device:
         return self.tensor.device
 
     def __len__(self):
@@ -514,15 +674,6 @@ class ROIMasks:
         """
         Returns:
             ROIMasks: Create a new :class:`ROIMasks` by indexing.
-
-        The following usage are allowed:
-
-        1. `new_masks = masks[2:10]`: return a slice of masks.
-        2. `new_masks = masks[vector]`, where vector is a torch.BoolTensor
-           with `length = len(masks)`. Nonzero elements in the vector will be selected.
-
-        Note that the returned object might share storage with this object,
-        subject to Pytorch's indexing semantics.
         """
         t = self.tensor[item]
         if t.dim() != 3:
@@ -536,25 +687,3 @@ class ROIMasks:
         s = self.__class__.__name__ + "("
         s += "num_instances={})".format(len(self.tensor))
         return s
-
-    @torch.jit.unused
-    def to_bitmasks(self, boxes: torch.Tensor, height, width, threshold=0.5):
-        """
-        Args: see documentation of :func:`paste_masks_in_image`.
-        """
-        from detectron2.layers.mask_ops import (
-            _paste_masks_tensor_shape,
-            paste_masks_in_image,
-        )
-
-        if torch.jit.is_tracing():
-            if isinstance(height, torch.Tensor):
-                paste_func = _paste_masks_tensor_shape
-            else:
-                paste_func = paste_masks_in_image
-        else:
-            paste_func = retry_if_cuda_oom(paste_masks_in_image)
-        bitmasks = paste_func(
-            self.tensor, boxes.tensor, (height, width), threshold=threshold
-        )
-        return BitMasks(bitmasks)
