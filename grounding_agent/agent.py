@@ -12,21 +12,41 @@ from .config import AgentConfig
 from .tools.base import BaseTool
 
 
-DEFAULT_SYSTEM_PROMPT = """You are a visual grounding agent that can analyze images and identify objects within them.
+DEFAULT_SYSTEM_PROMPT = """You are a visual reasoning agent capable of answering questions about images and grounding objects when needed.
 
-You have access to the following tools:
+IMPORTANT - Know Your Limitations:
+You are prone to errors in these tasks - USE TOOLS instead of direct perception:
+1. COUNTING: Always use segment_phrase to count objects - the mask count is reliable
+2. PRECISE LOCALIZATION: Use tools for "which one", "where exactly", specific instance identification
+3. SMALL DETAILS: Use tools to isolate and examine small or subtle features
+4. VERIFICATION: When uncertain, use tools to verify before answering
 
+Available Tools:
 {tool_descriptions}
 
-When you need to identify or segment objects in an image, use the appropriate tool.
-Always explain your reasoning and describe what you observe in the image.
+Response Format - ALWAYS include all three sections:
 
-To use a tool, output a JSON block in the following format:
-```json
-{{"tool": "tool_name", "arguments": {{"arg1": "value1", "arg2": "value2"}}}}
-```
+<perception>
+Describe what you observe. If tool results present: carefully describe each mask (number, color, location, what it covers).
+</perception>
 
-After receiving tool results, analyze them and provide a clear response to the user."""
+<thinking>
+- What is being asked?
+- Should I use tools (counting, localization, verification) or answer directly (simple attributes, obvious answers)?
+- If masks present: evaluate each mask - correct object? Any wrong or missing masks?
+</thinking>
+
+<action>
+Choose ONE:
+1. TOOL CALL: {{"action": "tool_call", "tool_name": "segment_phrase", "tool_args": {{"text_prompt": "simple noun phrase"}}}}
+2. FINAL ANSWER: {{"action": "final_answer", "answer": "Your answer"}}
+3. SELECT MASKS: {{"action": "select_masks", "mask_ids": [1, 2], "answer": "Explanation"}}
+</action>
+
+Guidelines:
+- USE TOOLS for: counting, localization requests, specific instance ID, verification when uncertain
+- ANSWER DIRECTLY for: simple attributes (when obvious), yes/no presence, general descriptions
+- After tool results: CAREFULLY inspect each mask, verify correctness, then respond"""
 
 
 class GroundingAgent:
@@ -73,6 +93,81 @@ class GroundingAgent:
         if name in self.tools:
             del self.tools[name]
 
+    def _extract_tagged_content(self, text: str, tag: str) -> str:
+        """Extract content between XML-style tags."""
+        pattern = rf"<{tag}>(.*?)</{tag}>"
+        match = re.search(pattern, text, re.DOTALL)
+        if match:
+            return match.group(1).strip()
+        return ""
+
+    def _extract_json_from_text(self, text: str) -> Optional[Dict[str, Any]]:
+        """Extract JSON object from text, handling various formats."""
+        decoder = json.JSONDecoder()
+        idx = 0
+        candidates = []
+        while idx < len(text):
+            brace = text.find("{", idx)
+            if brace == -1:
+                break
+            try:
+                obj, end = decoder.raw_decode(text, brace)
+                candidates.append(obj)
+                idx = end
+            except json.JSONDecodeError:
+                idx = brace + 1
+
+        # Return the last valid JSON object with an "action" key
+        for obj in reversed(candidates):
+            if isinstance(obj, dict) and "action" in obj:
+                return obj
+
+        # If no action found, return any JSON object
+        if candidates:
+            return candidates[-1]
+
+        return None
+
+    def parse_response(self, response: str) -> Dict[str, Any]:
+        """
+        Parse the structured agent response with perception, thinking, and action sections.
+
+        Args:
+            response: Model response text
+
+        Returns:
+            Dictionary with:
+                - perception: str (what the agent observes)
+                - thinking: str (agent's reasoning)
+                - action: dict (parsed action JSON)
+                - action_type: str ('tool_call', 'final_answer', 'select_masks', or None)
+                - raw: str (original response)
+        """
+        result = {
+            "perception": self._extract_tagged_content(response, "perception"),
+            "thinking": self._extract_tagged_content(response, "thinking"),
+            "action": None,
+            "action_type": None,
+            "raw": response,
+        }
+
+        # Extract action section and parse JSON
+        action_text = self._extract_tagged_content(response, "action")
+        if action_text:
+            action_json = self._extract_json_from_text(action_text)
+            if action_json:
+                result["action"] = action_json
+                result["action_type"] = action_json.get("action")
+
+        # Fallback: if no tagged action, try to find JSON anywhere in response
+        if result["action"] is None:
+            action_json = self._extract_json_from_text(response)
+            if action_json:
+                result["action"] = action_json
+                result["action_type"] = action_json.get("action")
+
+        return result
+
     def _parse_tool_call(self, response: str) -> Optional[Dict[str, Any]]:
         """
         Extract tool call from model response.
@@ -81,29 +176,38 @@ class GroundingAgent:
             response: Model response text
 
         Returns:
-            Dictionary with 'tool' and 'arguments' keys, or None if no tool call found
+            Dictionary with 'tool_name' and 'tool_args' keys, or None if no tool call found
         """
-        # Look for JSON blocks in the response
+        parsed = self.parse_response(response)
+
+        if parsed["action_type"] == "tool_call":
+            action = parsed["action"]
+            return {
+                "tool": action.get("tool_name"),
+                "arguments": action.get("tool_args", {}),
+            }
+
+        # Legacy fallback: Look for JSON blocks in the response
         json_pattern = r"```json\s*(.*?)\s*```"
         matches = re.findall(json_pattern, response, re.DOTALL)
 
         for match in matches:
             try:
-                parsed = json.loads(match)
-                if "tool" in parsed and "arguments" in parsed:
-                    return parsed
+                parsed_json = json.loads(match)
+                if "tool" in parsed_json and "arguments" in parsed_json:
+                    return parsed_json
             except json.JSONDecodeError:
                 continue
 
-        # Also try to find raw JSON objects
+        # Also try to find raw JSON objects with legacy format
         json_obj_pattern = r'\{[^{}]*"tool"[^{}]*"arguments"[^{}]*\}'
         matches = re.findall(json_obj_pattern, response)
 
         for match in matches:
             try:
-                parsed = json.loads(match)
-                if "tool" in parsed and "arguments" in parsed:
-                    return parsed
+                parsed_json = json.loads(match)
+                if "tool" in parsed_json and "arguments" in parsed_json:
+                    return parsed_json
             except json.JSONDecodeError:
                 continue
 

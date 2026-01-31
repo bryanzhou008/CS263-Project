@@ -1,0 +1,41 @@
+AVAILABLE TOOL
+
+segment_phrase: Segments all instances of a noun phrase in the image.
+- Input: {"text_prompt": "<simple noun phrase>"}
+- Output: Rendered image with numbered/colored masks + total mask count
+- KEY INSIGHT: The number of masks returned is a reliable object count. This is more accurate than visual estimation.
+
+
+TOOL USAGE BEST PRACTICES
+
+1. USE SINGULAR FORM: "tomato" not "tomatoes", "person" not "people"
+
+2. USE SIMPLE VISUAL DESCRIPTORS: "red tomato" not "ripe tomato", "white car" not "expensive car"
+
+3. NO TEXT/OCR QUERIES: Use "sign" not "stop sign text", use "license plate" not "ABC123"
+
+4. KEEP PROMPTS CONCISE: "person" not "person who is walking across the street"
+
+5. ITERATE IF NEEDED: If results are poor, try alternatives like "person" to "pedestrian" to "human"
+
+
+ACTION FORMAT REFERENCE
+
+Tool call:
+{"action": "tool_call", "tool_name": "segment_phrase", "tool_args": {"text_prompt": "<noun phrase>"}}
+
+Final answer:
+{"action": "final_answer", "answer": "<your complete answer>"}
+
+
+
+YOUR TASK
+
+Now analyze the provided image and respond to the user's query.
+
+Remember:
+- Observe the image carefully and describe what you see in <perception>
+- Reason through the problem step-by-step in <thinking>
+- Use tools for counting, localization, and verification tasks
+- Provide your action as valid JSON in <action>
+- Be thorough: detailed observation and reasoning lead to correct answers
