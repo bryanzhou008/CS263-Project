@@ -78,6 +78,7 @@ Thumbs.db
 
 # Project specific
 *.log
+notebooks/outputs/
 
 # Claude Code local settings
 .claude/settings.local.json
