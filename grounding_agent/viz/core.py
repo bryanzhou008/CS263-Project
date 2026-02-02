@@ -22,6 +22,7 @@ def visualize(
     input_json: dict,
     zoom_in_index: int | None = None,
     mask_alpha: float = 0.15,
+    zoom_mask_alpha: float | None = None,
     label_mode: str = "1",
     font_size_multiplier: float = 1.2,
     border_width_multiplier: float = 0,
@@ -49,6 +50,8 @@ def visualize(
             - pred_masks: list of RLE-encoded masks
         zoom_in_index: optional int - if provided, render a zoom-in pair for that mask index
         mask_alpha: float - alpha value for mask overlay (default 0.15)
+        zoom_mask_alpha: float | None - separate alpha for zoomed view (default None, uses mask_alpha).
+            Set to 0 for outline-only rendering that preserves original colors.
         label_mode: str - "1" for numeric labels, "a" for alphabetic (default "1")
         font_size_multiplier: float - multiplier for font size (default 1.2)
         border_width_multiplier: float - multiplier for border width (default 0)
@@ -115,8 +118,10 @@ def visualize(
             },
         }
         pil_img = Image.open(img_path)
+        # Use zoom_mask_alpha if provided, otherwise fall back to mask_alpha
+        zoom_alpha = zoom_mask_alpha if zoom_mask_alpha is not None else mask_alpha
         pil_mask_i_zoomed, color_hex = render_zoom_in(
-            object_data, pil_img, mask_alpha=mask_alpha
+            object_data, pil_img, mask_alpha=zoom_alpha
         )
 
         # (2) Single-instance render with the same color

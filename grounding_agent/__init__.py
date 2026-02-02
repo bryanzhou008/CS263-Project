@@ -8,8 +8,14 @@ identify objects, and perform segmentation using tools like SAM3.
 """
 
 from .agent import GroundingAgent
-from .config import AgentConfig, SAM3Config, VizConfig, load_config_from_env
-from .tools import BaseTool, SAM3Tool
+from .config import (
+    AgentConfig,
+    SAM3Config,
+    VizConfig,
+    QueryMasksConfig,
+    load_config_from_env,
+)
+from .tools import BaseTool, SAM3Tool, QueryEachMaskTool
 from .viz import visualize, Visualizer, render_zoom_in
 
 __version__ = "0.1.0"
@@ -21,10 +27,12 @@ __all__ = [
     "AgentConfig",
     "SAM3Config",
     "VizConfig",
+    "QueryMasksConfig",
     "load_config_from_env",
     # Tools
     "BaseTool",
     "SAM3Tool",
+    "QueryEachMaskTool",
     # Visualization
     "visualize",
     "Visualizer",

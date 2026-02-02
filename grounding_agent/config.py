@@ -77,6 +77,28 @@ class VizConfig:
         )
 
 
+@dataclass
+class QueryMasksConfig:
+    """Configuration for the query_each_mask tool."""
+
+    vlm_endpoint: str = "http://localhost:8002/v1/chat/completions"
+    model_name: str = "Qwen/Qwen3-VL-8B-Instruct"  # Same as AgentConfig default
+    timeout: int = 60
+    max_tokens: int = 512
+
+    @classmethod
+    def from_env(cls) -> "QueryMasksConfig":
+        """Load configuration from environment variables."""
+        return cls(
+            vlm_endpoint=os.environ.get(
+                "QUERY_MASKS_VLM_ENDPOINT", cls.vlm_endpoint
+            ),
+            model_name=os.environ.get("QUERY_MASKS_MODEL_NAME", cls.model_name),
+            timeout=int(os.environ.get("QUERY_MASKS_TIMEOUT", cls.timeout)),
+            max_tokens=int(os.environ.get("QUERY_MASKS_MAX_TOKENS", cls.max_tokens)),
+        )
+
+
 def load_config_from_env() -> Dict[str, Any]:
     """
     Load all configuration from environment variables.
@@ -95,9 +117,14 @@ def load_config_from_env() -> Dict[str, Any]:
         - VIZ_FONT_SIZE_MULTIPLIER
         - VIZ_BORDER_WIDTH_MULTIPLIER
         - VIZ_LABEL_MODE
+        - QUERY_MASKS_VLM_ENDPOINT
+        - QUERY_MASKS_MODEL_NAME
+        - QUERY_MASKS_TIMEOUT
+        - QUERY_MASKS_MAX_TOKENS
     """
     return {
         "agent": AgentConfig.from_env(),
         "sam3": SAM3Config.from_env(),
         "viz": VizConfig.from_env(),
+        "query_masks": QueryMasksConfig.from_env(),
     }
