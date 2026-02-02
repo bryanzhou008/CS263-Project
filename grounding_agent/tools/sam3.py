@@ -5,6 +5,7 @@ SAM3 segmentation tool for the grounding agent.
 """
 
 import json
+import os
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -87,17 +88,18 @@ class SAM3Tool(BaseTool):
                 - original_image_path: Path to the image
         """
         try:
-            payload = {
-                "image_path": image_path,
-                "phrase": phrase,
-                "threshold": threshold,
-            }
-
-            response = requests.post(
-                self.endpoint_url,
-                json=payload,
-                timeout=self.timeout,
-            )
+            with open(image_path, "rb") as f:
+                files = {"image": (os.path.basename(image_path), f, "image/png")}
+                data = {
+                    "prompt": phrase,
+                    "return_masks_png_b64": "true",
+                }
+                response = requests.post(
+                    self.endpoint_url,
+                    files=files,
+                    data=data,
+                    timeout=self.timeout,
+                )
             response.raise_for_status()
 
             result = response.json()

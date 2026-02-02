@@ -10,7 +10,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
-import requests
+from openai import OpenAI
 
 from .base import BaseTool
 from ..viz import visualize
@@ -88,8 +88,10 @@ class QueryEachMaskTool(BaseTool):
 
     def __init__(
         self,
-        vlm_endpoint: str = "http://localhost:8002/v1/chat/completions",
-        model_name: str = "Qwen/Qwen2-VL-7B-Instruct",
+        model_name: str = "gpt-4o-mini",
+        openai_api_key: Optional[str] = None,
+        openai_base_url: Optional[str] = None,
+        vlm_endpoint: Optional[str] = None,
         timeout: int = 60,
         max_tokens: int = 512,
     ):
@@ -97,16 +99,21 @@ class QueryEachMaskTool(BaseTool):
         Initialize the QueryEachMask tool.
 
         Args:
-            vlm_endpoint: URL of the VLM chat completions endpoint
             model_name: Name of the VLM model to use
+            openai_api_key: Optional OpenAI API key (defaults to OPENAI_API_KEY env)
+            openai_base_url: Optional OpenAI base URL override
+            vlm_endpoint: Legacy VLM endpoint (used to derive base URL if provided)
             timeout: Request timeout in seconds per mask query
             max_tokens: Maximum tokens for VLM response
         """
-        self.vlm_endpoint = vlm_endpoint
         self.model_name = model_name
         self.timeout = timeout
         self.max_tokens = max_tokens
         self._query_prompt = _load_query_prompt()
+        self.openai_api_key = openai_api_key or os.environ.get("OPENAI_API_KEY")
+        if openai_base_url is None and vlm_endpoint:
+            openai_base_url = vlm_endpoint.replace("/chat/completions", "").rstrip("/")
+        self.openai_base_url = openai_base_url
 
     @property
     def name(self) -> str:
@@ -195,21 +202,20 @@ class QueryEachMaskTool(BaseTool):
                 },
             ]
 
-            payload = {
-                "model": self.model_name,
-                "messages": messages,
-                "max_tokens": self.max_tokens,
-            }
+            client_kwargs: Dict[str, Any] = {}
+            if self.openai_api_key:
+                client_kwargs["api_key"] = self.openai_api_key
+            if self.openai_base_url:
+                client_kwargs["base_url"] = self.openai_base_url
+            client = OpenAI(**client_kwargs)
 
-            response = requests.post(
-                self.vlm_endpoint,
-                json=payload,
+            resp = client.chat.completions.create(
+                model=self.model_name,
+                messages=messages,
+                max_tokens=self.max_tokens,
                 timeout=self.timeout,
             )
-            response.raise_for_status()
-
-            result = response.json()
-            raw_response = result["choices"][0]["message"]["content"]
+            raw_response = resp.choices[0].message.content
 
             return {
                 "mask_index": mask_index,

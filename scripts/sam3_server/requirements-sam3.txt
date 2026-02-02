@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+python-multipart
+numpy
+Pillow
+git+https://github.com/facebookresearch/sam3.git

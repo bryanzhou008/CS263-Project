@@ -13,24 +13,28 @@ from typing import Any, Dict, Optional
 class AgentConfig:
     """Configuration for the grounding agent."""
 
-    model_endpoint: str = "http://localhost:8002/v1"
-    model_name: str = "Qwen/Qwen3-VL-8B-Instruct"
+    model_name: str = "gpt-4o-mini"
     max_tokens: int = 4096
     temperature: float = 0.7
+    openai_api_key: Optional[str] = None
+    openai_base_url: Optional[str] = None
+    model_endpoint: Optional[str] = None
 
     @classmethod
     def from_env(cls) -> "AgentConfig":
         """Load configuration from environment variables."""
         return cls(
-            model_endpoint=os.environ.get(
-                "GROUNDING_AGENT_MODEL_ENDPOINT", cls.model_endpoint
-            ),
             model_name=os.environ.get("GROUNDING_AGENT_MODEL_NAME", cls.model_name),
             max_tokens=int(
                 os.environ.get("GROUNDING_AGENT_MAX_TOKENS", cls.max_tokens)
             ),
             temperature=float(
                 os.environ.get("GROUNDING_AGENT_TEMPERATURE", cls.temperature)
+            ),
+            openai_api_key=os.environ.get("OPENAI_API_KEY", cls.openai_api_key),
+            openai_base_url=os.environ.get("OPENAI_BASE_URL", cls.openai_base_url),
+            model_endpoint=os.environ.get(
+                "GROUNDING_AGENT_MODEL_ENDPOINT", cls.model_endpoint
             ),
         )
 
@@ -81,8 +85,10 @@ class VizConfig:
 class QueryMasksConfig:
     """Configuration for the query_each_mask tool."""
 
-    vlm_endpoint: str = "http://localhost:8002/v1/chat/completions"
-    model_name: str = "Qwen/Qwen3-VL-8B-Instruct"  # Same as AgentConfig default
+    model_name: str = "gpt-4o-mini"  # Same as AgentConfig default
+    openai_api_key: Optional[str] = None
+    openai_base_url: Optional[str] = None
+    vlm_endpoint: Optional[str] = None
     timeout: int = 60
     max_tokens: int = 512
 
@@ -90,12 +96,12 @@ class QueryMasksConfig:
     def from_env(cls) -> "QueryMasksConfig":
         """Load configuration from environment variables."""
         return cls(
-            vlm_endpoint=os.environ.get(
-                "QUERY_MASKS_VLM_ENDPOINT", cls.vlm_endpoint
-            ),
             model_name=os.environ.get("QUERY_MASKS_MODEL_NAME", cls.model_name),
             timeout=int(os.environ.get("QUERY_MASKS_TIMEOUT", cls.timeout)),
             max_tokens=int(os.environ.get("QUERY_MASKS_MAX_TOKENS", cls.max_tokens)),
+            openai_api_key=os.environ.get("OPENAI_API_KEY", cls.openai_api_key),
+            openai_base_url=os.environ.get("OPENAI_BASE_URL", cls.openai_base_url),
+            vlm_endpoint=os.environ.get("QUERY_MASKS_VLM_ENDPOINT", cls.vlm_endpoint),
         )
 
 
@@ -107,20 +113,22 @@ def load_config_from_env() -> Dict[str, Any]:
         Dictionary with all configuration objects.
 
     Environment variables supported:
-        - GROUNDING_AGENT_MODEL_ENDPOINT
+        - OPENAI_API_KEY
+        - OPENAI_BASE_URL
         - GROUNDING_AGENT_MODEL_NAME
         - GROUNDING_AGENT_MAX_TOKENS
         - GROUNDING_AGENT_TEMPERATURE
+        - GROUNDING_AGENT_MODEL_ENDPOINT
         - SAM3_ENDPOINT_URL
         - SAM3_TIMEOUT
         - VIZ_MASK_ALPHA
         - VIZ_FONT_SIZE_MULTIPLIER
         - VIZ_BORDER_WIDTH_MULTIPLIER
         - VIZ_LABEL_MODE
-        - QUERY_MASKS_VLM_ENDPOINT
         - QUERY_MASKS_MODEL_NAME
         - QUERY_MASKS_TIMEOUT
         - QUERY_MASKS_MAX_TOKENS
+        - QUERY_MASKS_VLM_ENDPOINT
     """
     return {
         "agent": AgentConfig.from_env(),

@@ -64,9 +64,10 @@ response = agent.run(
 Configuration can be set via environment variables:
 
 ```bash
-# Model configuration
-export GROUNDING_AGENT_MODEL_ENDPOINT="http://localhost:8002/v1"
-export GROUNDING_AGENT_MODEL_NAME="Qwen/Qwen3-VL-8B-Instruct"
+# OpenAI configuration
+export OPENAI_API_KEY="your_api_key_here"
+export OPENAI_BASE_URL=""  # optional override
+export GROUNDING_AGENT_MODEL_NAME="gpt-4o-mini"
 
 # SAM3 configuration
 export SAM3_ENDPOINT_URL="http://localhost:8003/v1/segment"
@@ -83,8 +84,7 @@ Or via Python:
 from grounding_agent.config import AgentConfig, SAM3Config, VizConfig
 
 agent_config = AgentConfig(
-    model_endpoint="http://localhost:8002/v1",
-    model_name="Qwen/Qwen3-VL-8B-Instruct",
+    model_name="gpt-4o-mini",
 )
 
 viz_config = VizConfig(
@@ -92,6 +92,17 @@ viz_config = VizConfig(
     font_size_multiplier=1.5,
 )
 ```
+
+### SAM3 Server (Local)
+
+Start the SAM3 server with the bundled script:
+
+```bash
+pip install -r scripts/sam3_server/requirements-sam3.txt
+bash scripts/sam3_server/run_sam3_server.sh
+```
+
+The server defaults to `http://127.0.0.1:8003/v1/segment`.
 
 ## Batch Inference
 
