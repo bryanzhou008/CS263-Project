@@ -256,6 +256,309 @@ def apply_overrides(cfg: dict, overrides: List[str]) -> dict:
 # =============================================================================
 
 
+def save_result_html(
+    result: dict,
+    output_path: str,
+    images: List[Image.Image] = None,
+    user_query: str = None,
+    ground_truth: str = None,
+):
+    """
+    Save inference result as a self-contained HTML file with embedded images.
+
+    Args:
+        result: The dict returned by run_grounding_inference()
+        output_path: Path to save the HTML file
+        images: Optional list of input PIL images (to include in report)
+        user_query: Optional user query string
+        ground_truth: Optional ground truth answer
+    """
+    import html as html_module
+
+    # HTML template with embedded CSS
+    html_content = """<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grounding Agent Result</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+            color: #333;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+        .header h1 {
+            margin: 0 0 10px 0;
+        }
+        .header .query {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+        .header .ground-truth {
+            font-size: 1em;
+            opacity: 0.85;
+            margin-top: 8px;
+            padding-top: 8px;
+            border-top: 1px solid rgba(255,255,255,0.3);
+        }
+        .input-images {
+            background: white;
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .input-images h2 {
+            margin-top: 0;
+            color: #555;
+        }
+        .input-images .image-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+        .input-images .image-item {
+            flex: 1;
+            min-width: 200px;
+            max-width: 400px;
+        }
+        .input-images .image-item img {
+            width: 100%;
+            height: auto;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        .input-images .image-label {
+            font-size: 0.85em;
+            color: #666;
+            margin-top: 5px;
+            text-align: center;
+        }
+        .turn {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+        .turn-header {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #eee;
+        }
+        .section {
+            margin-bottom: 15px;
+            padding: 12px;
+            border-radius: 8px;
+        }
+        .section-label {
+            font-weight: bold;
+            font-size: 0.85em;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+        .perception {
+            background-color: #e8f4fd;
+            border-left: 4px solid #2196F3;
+        }
+        .perception .section-label {
+            color: #1976D2;
+        }
+        .thinking {
+            background-color: #fff3e0;
+            border-left: 4px solid #FF9800;
+        }
+        .thinking .section-label {
+            color: #F57C00;
+        }
+        .action {
+            background-color: #f3e5f5;
+            border-left: 4px solid #9C27B0;
+        }
+        .action .section-label {
+            color: #7B1FA2;
+        }
+        .action pre {
+            background-color: #2d2d2d;
+            color: #f8f8f2;
+            padding: 12px;
+            border-radius: 5px;
+            overflow-x: auto;
+            margin: 8px 0 0 0;
+            font-size: 0.9em;
+        }
+        .rendered-image {
+            margin-top: 15px;
+            text-align: center;
+        }
+        .rendered-image img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 5px;
+            border: 1px solid #ddd;
+        }
+        .rendered-image .caption {
+            font-size: 0.85em;
+            color: #666;
+            margin-top: 8px;
+        }
+        .final-answer {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-top: 20px;
+        }
+        .final-answer h2 {
+            margin-top: 0;
+        }
+        .final-answer .answer-text {
+            font-size: 1.1em;
+            line-height: 1.6;
+        }
+        .selected-masks {
+            background-color: #e0f2f1;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+        }
+        .selected-masks .label {
+            font-weight: bold;
+            color: #00796B;
+        }
+        .query-masks-result {
+            background-color: #e8f5e9;
+            border-left: 4px solid #4CAF50;
+            padding: 12px;
+            border-radius: 8px;
+            margin-top: 15px;
+        }
+        .query-masks-result .section-label {
+            color: #2E7D32;
+        }
+    </style>
+</head>
+<body>
+"""
+
+    # Header
+    html_content += '<div class="header">\n'
+    html_content += "    <h1>Grounding Agent Result</h1>\n"
+    if user_query:
+        html_content += f'    <div class="query"><strong>Query:</strong> {html_module.escape(user_query)}</div>\n'
+    if ground_truth:
+        html_content += f'    <div class="ground-truth"><strong>Ground Truth:</strong> {html_module.escape(str(ground_truth))}</div>\n'
+    html_content += "</div>\n"
+
+    # Input images
+    if images:
+        html_content += '<div class="input-images">\n'
+        html_content += f"    <h2>Input Image{'s' if len(images) > 1 else ''}</h2>\n"
+        html_content += '    <div class="image-grid">\n'
+        for i, img in enumerate(images):
+            img_b64 = pil_to_base64(img)
+            html_content += '        <div class="image-item">\n'
+            html_content += f'            <img src="data:image/png;base64,{img_b64}" alt="Input image {i}">\n'
+            if len(images) > 1:
+                html_content += f'            <div class="image-label">Image {i}</div>\n'
+            html_content += "        </div>\n"
+        html_content += "    </div>\n"
+        html_content += "</div>\n"
+
+    # Turns
+    turns = result.get("turns", [])
+    for turn_info in turns:
+        turn_num = turn_info.get("turn", "?")
+        html_content += '<div class="turn">\n'
+        html_content += f'    <div class="turn-header">Turn {turn_num}</div>\n'
+
+        # Perception
+        perception = turn_info.get("perception", "")
+        if perception:
+            html_content += '    <div class="section perception">\n'
+            html_content += '        <div class="section-label">Perception</div>\n'
+            html_content += f"        <div>{html_module.escape(perception)}</div>\n"
+            html_content += "    </div>\n"
+
+        # Thinking
+        thinking = turn_info.get("thinking", "")
+        if thinking:
+            html_content += '    <div class="section thinking">\n'
+            html_content += '        <div class="section-label">Thinking</div>\n'
+            html_content += f"        <div>{html_module.escape(thinking)}</div>\n"
+            html_content += "    </div>\n"
+
+        # Action
+        action = turn_info.get("action")
+        action_type = turn_info.get("action_type", "")
+        if action:
+            html_content += '    <div class="section action">\n'
+            html_content += f'        <div class="section-label">Action: {html_module.escape(action_type or "unknown")}</div>\n'
+            action_json = json.dumps(action, indent=2)
+            html_content += f"        <pre>{html_module.escape(action_json)}</pre>\n"
+            html_content += "    </div>\n"
+
+        # Rendered image (if tool was called this turn)
+        rendered_img = turn_info.get("rendered_image")
+        if rendered_img is not None:
+            img_b64 = pil_to_base64(rendered_img)
+            html_content += '    <div class="rendered-image">\n'
+            html_content += f'        <img src="data:image/png;base64,{img_b64}" alt="Rendered masks">\n'
+            html_content += '        <div class="caption">Segmentation masks overlay</div>\n'
+            html_content += "    </div>\n"
+
+        # Query masks result (if query_each_mask was called)
+        query_masks_result = turn_info.get("query_masks_result")
+        if query_masks_result:
+            html_content += '    <div class="query-masks-result">\n'
+            html_content += '        <div class="section-label">Query Each Mask Result</div>\n'
+            summary = query_masks_result.get("summary", {})
+            html_content += f"        <pre>{html_module.escape(json.dumps(summary, indent=2))}</pre>\n"
+            html_content += "    </div>\n"
+
+        html_content += "</div>\n"
+
+    # Final answer
+    final_answer = result.get("final_answer")
+    selected_masks = result.get("selected_masks")
+
+    if final_answer or selected_masks:
+        html_content += '<div class="final-answer">\n'
+        html_content += "    <h2>Final Answer</h2>\n"
+        if final_answer:
+            html_content += f'    <div class="answer-text">{html_module.escape(str(final_answer))}</div>\n'
+        if selected_masks:
+            html_content += '    <div class="selected-masks">\n'
+            html_content += f'        <span class="label">Selected Masks:</span> {html_module.escape(str(selected_masks))}\n'
+            html_content += "    </div>\n"
+        html_content += "</div>\n"
+
+    html_content += """
+</body>
+</html>
+"""
+
+    # Write to file
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(html_content)
+
+
 def setup_output_dir(cfg: dict) -> str:
     """Create output directory structure and return the run directory path."""
     root_dir = cfg["output"]["root_dir"]
@@ -265,7 +568,7 @@ def setup_output_dir(cfg: dict) -> str:
 
     run_dir = os.path.join(root_dir, dataset_split, f"{timestamp}_{run_tag}")
     os.makedirs(run_dir, exist_ok=True)
-    os.makedirs(os.path.join(run_dir, "images"), exist_ok=True)
+    os.makedirs(os.path.join(run_dir, "results"), exist_ok=True)
 
     # Save config to run directory
     meta_path = os.path.join(run_dir, "meta.json")
@@ -274,7 +577,7 @@ def setup_output_dir(cfg: dict) -> str:
             {
                 "config": cfg,
                 "start_time": datetime.now().isoformat(),
-                "script_version": "1.0.0",
+                "script_version": "2.0.0",
             },
             f,
             indent=2,
@@ -284,33 +587,123 @@ def setup_output_dir(cfg: dict) -> str:
 
 
 def load_done_ids_from_jsonl(jsonl_path: str) -> set:
-    """Load question IDs that have already been processed."""
+    """Load question IDs that have already been processed.
+
+    Handles both compact JSON (one line per record) and indented JSON
+    (multi-line records separated by closing braces).
+    """
     done_ids = set()
-    if os.path.exists(jsonl_path):
-        with open(jsonl_path, "r") as f:
-            for line in f:
-                try:
-                    record = json.loads(line.strip())
-                    if "question_id" in record:
-                        done_ids.add(record["question_id"])
-                except json.JSONDecodeError:
-                    continue
+    if not os.path.exists(jsonl_path):
+        return done_ids
+
+    with open(jsonl_path, "r") as f:
+        content = f.read()
+
+    # Try to parse as multiple JSON objects (handles indented format)
+    decoder = json.JSONDecoder()
+    idx = 0
+    while idx < len(content):
+        # Skip whitespace
+        while idx < len(content) and content[idx] in " \t\n\r":
+            idx += 1
+        if idx >= len(content):
+            break
+        try:
+            record, end = decoder.raw_decode(content, idx)
+            if isinstance(record, dict) and "question_id" in record:
+                done_ids.add(record["question_id"])
+            idx = end
+        except json.JSONDecodeError:
+            # Skip to next character and try again
+            idx += 1
+
     return done_ids
 
 
 def safe_jsonl_append(jsonl_path: str, record: dict):
-    """Safely append a record to JSONL file."""
+    """Safely append a record to JSONL file with indentation for readability."""
     with open(jsonl_path, "a") as f:
-        f.write(json.dumps(record) + "\n")
+        f.write(json.dumps(record, indent=2) + "\n")
 
 
-def save_rendered_image(img: Image.Image, run_dir: str, question_id: str) -> str:
-    """Save rendered image and return the path."""
-    # Sanitize question_id for use as filename
+def save_instance_results(
+    run_dir: str,
+    question_id: str,
+    item: dict,
+    result: dict,
+    images: List[Image.Image],
+) -> dict:
+    """
+    Save all results for a single instance to its own folder.
+
+    Args:
+        run_dir: Base run directory
+        question_id: Unique identifier for this question
+        item: Original dataset item
+        result: Inference result dict
+        images: List of input PIL images
+
+    Returns:
+        dict with paths: result_dir, html_path, rendered_image_path
+    """
+    # Sanitize question_id for use as folder name
     safe_id = re.sub(r"[^\w\-_.]", "_", str(question_id))
-    img_path = os.path.join(run_dir, "images", f"{safe_id}.png")
-    img.save(img_path)
-    return img_path
+    result_dir = os.path.join(run_dir, "results", safe_id)
+    os.makedirs(result_dir, exist_ok=True)
+
+    # Relative paths (relative to run_dir)
+    rel_result_dir = f"results/{safe_id}"
+    rel_html_path = f"results/{safe_id}/report.html"
+    rel_rendered_path = None
+
+    # Save full result.json
+    result_json_path = os.path.join(result_dir, "result.json")
+    # Create a serializable version of result (exclude PIL images in turns)
+    result_serializable = {
+        "final_answer": result.get("final_answer"),
+        "selected_masks": result.get("selected_masks"),
+        "num_turns": result.get("num_turns", 0),
+        "num_masks": result.get("num_masks", 0),
+        "error": result.get("error"),
+        "turns": [],
+    }
+    for turn in result.get("turns", []):
+        turn_copy = {
+            "turn": turn.get("turn"),
+            "perception": turn.get("perception"),
+            "thinking": turn.get("thinking"),
+            "action_type": turn.get("action_type"),
+            "action": turn.get("action"),
+            "raw": turn.get("raw"),
+            "query_masks_result": turn.get("query_masks_result"),
+        }
+        result_serializable["turns"].append(turn_copy)
+
+    with open(result_json_path, "w") as f:
+        json.dump(result_serializable, f, indent=2)
+
+    # Save rendered image if available
+    rendered_img = result.get("rendered_image")
+    if rendered_img is not None:
+        rendered_path = os.path.join(result_dir, "rendered.png")
+        rendered_img.save(rendered_path)
+        rel_rendered_path = f"results/{safe_id}/rendered.png"
+
+    # Save HTML report
+    html_path = os.path.join(result_dir, "report.html")
+    save_result_html(
+        result=result,
+        output_path=html_path,
+        images=images,
+        user_query=item.get("question_text", ""),
+        ground_truth=item.get("question_answer", ""),
+    )
+
+    return {
+        "result_dir": rel_result_dir,
+        "html_path": rel_html_path,
+        "rendered_image_path": rel_rendered_path,
+    }
 
 
 # =============================================================================
@@ -857,12 +1250,19 @@ def run_grounding_inference(
 def build_record(
     item: dict,
     result: dict,
-    img_path: Optional[str],
+    instance_paths: dict,
     elapsed_s: float,
     idx: int,
 ) -> dict:
-    """Build a JSONL record from inference result."""
-    # Extract relevant fields from result
+    """Build a JSONL record from inference result.
+
+    Args:
+        item: Original dataset item
+        result: Inference result dict
+        instance_paths: Dict from save_instance_results with result_dir, html_path, rendered_image_path
+        elapsed_s: Elapsed time in seconds
+        idx: Item index
+    """
     final_answer = result.get("final_answer")
 
     return {
@@ -871,20 +1271,23 @@ def build_record(
         "question_text": item.get("question_text", ""),
         "ground_truth": item.get("question_answer", ""),
         "final_answer": final_answer,
-        "parsed_answer": None,  # Can be filled in by post-processing
-        "correct": None,  # Can be filled in by post-processing
         "num_images": len(item.get("question_images_decoded", [])),
         "num_masks": result.get("num_masks", 0),
-        "selected_masks": result.get("selected_masks"),
         "num_turns": result.get("num_turns", 0),
-        "rendered_image_path": img_path,
         "elapsed_s": round(elapsed_s, 2),
+        "result_dir": instance_paths.get("result_dir"),
+        "html_path": instance_paths.get("html_path"),
+        "rendered_image_path": instance_paths.get("rendered_image_path"),
         "error": result.get("error"),
-        "timestamp": datetime.now().isoformat(),
     }
 
 
-def build_error_record(item: dict, error: Exception, idx: int) -> dict:
+def build_error_record(
+    item: dict,
+    error: Exception,
+    idx: int,
+    instance_paths: Optional[dict] = None,
+) -> dict:
     """Build a JSONL record for a failed inference."""
     return {
         "idx": idx,
@@ -892,16 +1295,14 @@ def build_error_record(item: dict, error: Exception, idx: int) -> dict:
         "question_text": item.get("question_text", ""),
         "ground_truth": item.get("question_answer", ""),
         "final_answer": None,
-        "parsed_answer": None,
-        "correct": None,
         "num_images": len(item.get("question_images_decoded", [])),
         "num_masks": 0,
-        "selected_masks": None,
         "num_turns": 0,
-        "rendered_image_path": None,
         "elapsed_s": 0,
+        "result_dir": instance_paths.get("result_dir") if instance_paths else None,
+        "html_path": instance_paths.get("html_path") if instance_paths else None,
+        "rendered_image_path": None,
         "error": str(error),
-        "timestamp": datetime.now().isoformat(),
     }
 
 
@@ -1121,18 +1522,22 @@ Example: {"action": "tool_call", "tool_name": "segment_phrase", "tool_args": {"t
             elapsed_s = time.time() - start_time
             total_time += elapsed_s
 
-            # Save rendered image if requested
-            img_path = None
-            if result.get("rendered_image") and cfg["output"].get("save_images", True):
-                img_path = save_rendered_image(result["rendered_image"], run_dir, qid)
+            # Save all instance results (HTML report, result.json, rendered image)
+            instance_paths = save_instance_results(
+                run_dir=run_dir,
+                question_id=qid,
+                item=item,
+                result=result,
+                images=pil_images,
+            )
 
             # Build and save record
-            record = build_record(item, result, img_path, elapsed_s, idx)
+            record = build_record(item, result, instance_paths, elapsed_s, idx)
             total_processed += 1
 
         except Exception as e:
             elapsed_s = time.time() - start_time
-            record = build_error_record(item, e, idx)
+            record = build_error_record(item, e, idx, instance_paths=None)
             total_errors += 1
 
         safe_jsonl_append(results_jsonl, record)
