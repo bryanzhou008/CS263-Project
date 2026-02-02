@@ -1,0 +1,73 @@
+# Batch Inference Configuration for Grounding-Agent
+# =================================================
+#
+# Usage:
+#   python batch_inference.py --config batch_inference_config.yaml
+#
+# Override any setting via command line:
+#   python batch_inference.py --config batch_inference_config.yaml \
+#       --dataset.split=zerobench_subquestions \
+#       --output.run_tag=experiment1
+
+# -----------------------------------------------------------------------------
+# Dataset Configuration
+# -----------------------------------------------------------------------------
+dataset:
+  repo_id: "jonathan-roberts1/zerobench"  # HuggingFace dataset repo
+  split: "zerobench"                       # Dataset split to use
+  cache_dir: null                          # Optional cache directory for dataset
+
+# -----------------------------------------------------------------------------
+# Model Configuration (Main Agent VLM)
+# -----------------------------------------------------------------------------
+model:
+  endpoint: "http://localhost:8002/v1"     # OpenAI-compatible API endpoint
+  name: "Qwen/Qwen3-VL-8B-Instruct"        # Model name for API calls
+  max_tokens: 4096                         # Max tokens per response
+
+# -----------------------------------------------------------------------------
+# SAM3 Segmentation Configuration
+# -----------------------------------------------------------------------------
+sam3:
+  endpoint: "http://localhost:8003/v1/segment"  # SAM3 API endpoint
+  timeout: 300                                   # Request timeout in seconds
+
+# -----------------------------------------------------------------------------
+# Query Masks Configuration (for query_each_mask tool)
+# -----------------------------------------------------------------------------
+query_masks:
+  endpoint: "http://localhost:8002/v1/chat/completions"  # VLM endpoint for mask queries
+  max_tokens: 512                                         # Max tokens per mask query
+
+# -----------------------------------------------------------------------------
+# Prompt File Paths (relative to scripts/ directory)
+# -----------------------------------------------------------------------------
+prompts:
+  system: "../system_prompt.txt"                    # Main agent system prompt
+  user: "../user_prompt.txt"                        # User prompt template
+  query_mask: "../system_prompt_iterative_check.txt"  # Query mask system prompt
+
+# -----------------------------------------------------------------------------
+# Agent Configuration
+# -----------------------------------------------------------------------------
+agent:
+  max_turns: 100    # Maximum agent turns before stopping
+
+# -----------------------------------------------------------------------------
+# Visualization Configuration
+# -----------------------------------------------------------------------------
+visualization:
+  mask_alpha: 0.15              # Mask overlay transparency (0-1, lower = more transparent)
+  label_mode: "1"               # "1" for numeric labels, "a" for alphabetic
+  font_size_multiplier: 1.2     # Scale factor for label font size
+  border_width_multiplier: 0.0  # Scale factor for mask border width (0 = no border)
+
+# -----------------------------------------------------------------------------
+# Output Configuration
+# -----------------------------------------------------------------------------
+output:
+  root_dir: "./outputs"    # Root directory for all outputs
+  save_images: true        # Save rendered mask images
+  flush_every: 10          # Flush output every N items (not currently used)
+  resume: true             # Resume from previous run if results.jsonl exists
+  run_tag: "default"       # Tag for this run (appears in output directory name)
