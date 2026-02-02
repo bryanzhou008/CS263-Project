@@ -93,6 +93,37 @@ viz_config = VizConfig(
 )
 ```
 
+## Batch Inference
+
+Run the grounding agent on HuggingFace datasets with multi-image support:
+
+```bash
+cd scripts/
+python batch_inference.py --config batch_inference_config.yaml
+```
+
+Features:
+- **Multi-image support**: Segment any image via `image_index` parameter
+- **Resume capability**: Automatically skips already-processed items
+- **YAML configuration**: Full config with command-line overrides
+- **Progress tracking**: Real-time stats with tqdm
+
+Override settings via command line:
+```bash
+python batch_inference.py --config batch_inference_config.yaml \
+    --dataset.split=zerobench_subquestions \
+    --output.run_tag=experiment1
+```
+
+Output structure:
+```
+outputs/<split>/<timestamp>_<run_tag>/
+├── results.jsonl    # Full results per item
+├── summary.json     # Run statistics
+├── meta.json        # Run configuration
+└── images/          # Rendered visualizations
+```
+
 ## Project Structure
 
 ```
@@ -104,7 +135,8 @@ grounding-agent/
 │   ├── tools/                # Tool abstractions (extensible)
 │   │   ├── __init__.py
 │   │   ├── base.py           # BaseTool abstract class
-│   │   └── sam3.py           # SAM3 segmentation tool
+│   │   ├── sam3.py           # SAM3 segmentation tool
+│   │   └── query_masks.py    # Query each mask tool
 │   ├── utils/                # Utility modules
 │   │   └── memory.py         # CUDA OOM handling
 │   └── viz/                  # Visualization utilities
@@ -115,6 +147,9 @@ grounding-agent/
 │       ├── colors.py         # Color utilities
 │       ├── masks.py          # Mask handling
 │       └── boxes.py          # Box utilities
+├── scripts/                  # Standalone scripts
+│   ├── batch_inference.py    # Batch inference on datasets
+│   └── batch_inference_config.yaml
 ├── notebooks/                # Testing & experiments
 │   ├── quickstart.ipynb      # Getting started demo
 │   └── grounding_agent.ipynb # Full agent demo
