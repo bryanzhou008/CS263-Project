@@ -12,6 +12,11 @@ query_each_mask: Iterates over masks and asks a question about each one.
 - USE CASE: Attribute-based counting that can't be directly segmented (e.g., "How many people are looking right?")
 - WORKFLOW: First call segment_phrase to get masks, then call query_each_mask with your attribute question
 
+get_depth: Generates a depth map to understand 3D spatial relationships and distance.
+- Input: {}
+- Output: Grayscale depth map where LIGHTER pixels are CLOSER and DARKER pixels are FURTHER AWAY.
+- USE CASE: Spatial reasoning (e.g., "Which object is in front?", "Is the chair behind the table?", "Which object is closer?"). Use this when visual depth is ambiguous.
+
 
 TOOL USAGE BEST PRACTICES
 
@@ -33,6 +38,9 @@ Tool call (segment_phrase):
 
 Tool call (query_each_mask) - use after segment_phrase:
 {"action": "tool_call", "tool_name": "query_each_mask", "tool_args": {"question": "<yes/no question about each mask>", "answer_format": "yes_no"}}
+
+Tool call (get_depth):
+{"action": "tool_call", "tool_name": "get_depth", "tool_args": {}}
 
 Final answer:
 {"action": "final_answer", "answer": "<your complete answer>"}
