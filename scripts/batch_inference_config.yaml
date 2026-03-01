@@ -33,6 +33,13 @@ sam3:
   timeout: 300                                   # Request timeout in seconds
 
 # -----------------------------------------------------------------------------
+# Depth Anything Configuration (for get_depth tool)
+# -----------------------------------------------------------------------------
+depth:
+  endpoint: "http://localhost:8004/get-depth"  # Depth server endpoint
+  timeout: 300                                  # Request timeout in seconds
+
+# -----------------------------------------------------------------------------
 # Query Masks Configuration (for query_each_mask tool)
 # -----------------------------------------------------------------------------
 query_masks:
